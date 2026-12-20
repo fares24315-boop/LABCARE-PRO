@@ -1,0 +1,184 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authenticated user profile and access control status for LabCare Pro Preview.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Authentication UID."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 254,
+          "description": "User Google email address."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120,
+          "description": "User display name from Google profile."
+        },
+        "photoURL": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Profile avatar URL."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "blocked", "pending"],
+          "description": "Access state controlled by admin or pre-access rules."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of first sign-in."
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of most recent sign-in."
+        },
+        "loginCount": {
+          "type": "integer",
+          "description": "Total number of user sign-ins."
+        },
+        "expiresAt": {
+          "type": ["string", "null"],
+          "format": "date-time",
+          "description": "Optional preview expiration timestamp."
+        },
+        "note": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Admin note attached to user."
+        }
+      },
+      "required": ["uid", "email", "displayName", "photoURL", "status", "createdAt", "lastLoginAt", "loginCount"]
+    },
+    "LoginLog": {
+      "title": "LoginLog",
+      "description": "Audit log entry recorded on each user sign-in.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "userAgent": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "userAgent", "createdAt"]
+    },
+    "AccessRule": {
+      "title": "AccessRule",
+      "description": "Pre-configured email access rule before first sign-in.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 254
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "blocked"]
+        },
+        "note": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "status", "note", "createdAt", "updatedAt"]
+    },
+    "GlobalSettings": {
+      "title": "GlobalSettings",
+      "description": "Global application settings for maintenance mode, auto-approval, and lock messages.",
+      "type": "object",
+      "properties": {
+        "maintenanceMode": {
+          "type": "boolean"
+        },
+        "autoApproveNew": {
+          "type": "boolean"
+        },
+        "blockedMessage": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "maintenanceMessage": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "contactInfo": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["maintenanceMode", "autoApproveNew", "blockedMessage", "maintenanceMessage", "contactInfo", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Registered preview users keyed by Firebase Auth UID."
+    },
+    "/loginLogs/{logId}": {
+      "schema": { "$ref": "#/entities/LoginLog" },
+      "description": "Immutable sign-in audit trail."
+    },
+    "/rules/{emailId}": {
+      "schema": { "$ref": "#/entities/AccessRule" },
+      "description": "Pre-registered email allow/block rules keyed by lowercase email."
+    },
+    "/settings/global": {
+      "schema": { "$ref": "#/entities/GlobalSettings" },
+      "description": "Singleton global access & maintenance configuration."
+    }
+  }
+}

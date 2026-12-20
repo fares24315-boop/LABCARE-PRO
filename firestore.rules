@@ -1,0 +1,213 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailId(id) {
+      return id is string && id.size() >= 5 && id.size() <= 254 && id.matches('^[^/\\s]+@[^/\\s]+\\.[^/\\s]+$');
+    }
+
+    function isAdmin() {
+      return isVerified()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'fareshhh93@gmail.com';
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    // Validation Blueprints
+    function isValidUserAccount(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'photoURL', 'status', 'createdAt', 'lastLoginAt', 'loginCount'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'status', 'createdAt', 'lastLoginAt', 'loginCount', 'expiresAt', 'note'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.photoURL is string && data.photoURL.size() <= 500
+        && data.status in ['active', 'blocked', 'pending']
+        && data.createdAt is timestamp
+        && data.lastLoginAt is timestamp
+        && data.loginCount is int && data.loginCount >= 1 && data.loginCount <= 1000000
+        && (!('expiresAt' in data) || data.expiresAt == null || data.expiresAt is timestamp)
+        && (!('note' in data) || (data.note is string && data.note.size() <= 500));
+    }
+
+    function isValidLoginLog(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'userAgent', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'userAgent', 'createdAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.userAgent is string && data.userAgent.size() >= 1 && data.userAgent.size() <= 512
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAccessRule(data) {
+      return data.keys().hasAll(['email', 'status', 'note', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'status', 'note', 'createdAt', 'updatedAt'])
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 254
+        && data.status in ['active', 'blocked']
+        && data.note is string && data.note.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGlobalSettings(data) {
+      return data.keys().hasAll(['maintenanceMode', 'autoApproveNew', 'blockedMessage', 'maintenanceMessage', 'contactInfo', 'updatedAt'])
+        && data.keys().hasOnly(['maintenanceMode', 'autoApproveNew', 'blockedMessage', 'maintenanceMessage', 'contactInfo', 'updatedAt'])
+        && data.maintenanceMode is bool
+        && data.autoApproveNew is bool
+        && data.blockedMessage is string && data.blockedMessage.size() >= 1 && data.blockedMessage.size() <= 500
+        && data.maintenanceMessage is string && data.maintenanceMessage.size() >= 1 && data.maintenanceMessage.size() <= 500
+        && data.contactInfo is string && data.contactInfo.size() <= 200
+        && data.updatedAt is timestamp;
+    }
+
+    function expectedInitialStatus() {
+      return exists(/databases/$(database)/documents/rules/$(request.auth.token.email.lower()))
+        ? get(/databases/$(database)/documents/rules/$(request.auth.token.email.lower())).data.status
+        : (
+          exists(/databases/$(database)/documents/settings/global)
+          && get(/databases/$(database)/documents/settings/global).data.autoApproveNew == false
+            ? 'pending'
+            : 'active'
+        );
+    }
+
+    // /users/{userId}
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isValidUserAccount(incoming())
+        && incoming().createdAt == request.time
+        && incoming().lastLoginAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOwner(userId)
+            && incoming().uid == request.auth.uid
+            && incoming().email.lower() == request.auth.token.email.lower()
+            && incoming().loginCount == 1
+            && (!('expiresAt' in incoming()) || incoming().expiresAt == null)
+            && (!('note' in incoming()) || incoming().note == '')
+            && (
+              (incoming().email.lower() == 'fareshhh93@gmail.com' && incoming().status == 'active')
+              || incoming().status == expectedInitialStatus()
+            )
+          )
+        );
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidUserAccount(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && (
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'status', 'lastLoginAt', 'loginCount', 'expiresAt', 'note'])
+            && !(existing().email.lower() == 'fareshhh93@gmail.com' && incoming().status != 'active')
+          )
+          || (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'lastLoginAt', 'loginCount'])
+            && incoming().status == existing().status
+            && incoming().lastLoginAt == request.time
+            && (incoming().loginCount == existing().loginCount + 1 || incoming().loginCount == existing().loginCount)
+          )
+        );
+
+      allow delete: if isValidId(userId)
+        && isAdmin()
+        && existing().email.lower() != 'fareshhh93@gmail.com';
+    }
+
+    // /loginLogs/{logId}
+    match /loginLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isVerified()
+        && isValidId(logId)
+        && isValidLoginLog(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().email.lower() == request.auth.token.email.lower()
+        && incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    // /rules/{emailId}
+    match /rules/{emailId} {
+      allow get: if isValidEmailId(emailId) && (
+        isAdmin()
+        || (isVerified() && request.auth.token.email.lower() == emailId)
+      );
+      allow list: if isAdmin();
+
+      allow create: if isValidEmailId(emailId)
+        && isAdmin()
+        && isValidAccessRule(incoming())
+        && incoming().email.lower() == emailId
+        && incoming().email.lower() != 'fareshhh93@gmail.com'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidEmailId(emailId)
+        && isAdmin()
+        && isValidAccessRule(incoming())
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'updatedAt']);
+
+      allow delete: if isValidEmailId(emailId) && isAdmin();
+    }
+
+    // /settings/global
+    match /settings/global {
+      allow get: if isVerified();
+      allow list: if false;
+
+      allow create: if isAdmin()
+        && isValidGlobalSettings(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidGlobalSettings(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['maintenanceMode', 'autoApproveNew', 'blockedMessage', 'maintenanceMessage', 'contactInfo', 'updatedAt']);
+
+      allow delete: if false;
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "لاب كير — LabCare Pro",
+  "description": "نسخة معاينة تفاعلية لبرنامج إدارة معامل التحاليل الطبية (LabCare Pro) مع نظام صلاحيات ولوحة تحكم.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
